@@ -282,12 +282,12 @@ const MODE = {
   road: {
     label:'Road', nameLabel:'Road name',
     namePh:'Type any word — Jhalod, Limkheda, SH.62, Sanjeli…',
-    cats:['Hotmix / Road works','Jungle cutting & Geru','Road Furniture'], list:()=>roads.filter(divOK)
+    cats:['Hotmix / Road works','Jungle cutting & Geru','Road Furniture','Consultancy'], list:()=>roads.filter(divOK)
   },
   building: {
     label:'Building', nameLabel:'Building / Work name',
     namePh:'Type building / work location…',
-    cats:['Resi / Non-Resi Building'], list:()=>buildings.filter(divOK)
+    cats:['Resi / Non-Resi Building','Consultancy'], list:()=>buildings.filter(divOK)
   }
 };
 
@@ -535,7 +535,9 @@ function freeText(input, key, cb){
 
 /* ------------------------------- units ------------------------------- */
 function unitKind(u){
+  if(String(u||'').includes('%')) return 'NOS';                      // percentage-of-value items (consultancy)
   const s = String(u||'').toLowerCase().replace(/[^a-z]/g,'');
+  if(s.startsWith('point') || s.startsWith('sheet') || s.startsWith('percent')) return 'NOS';
   if(s.startsWith('mt') || s === 'tonne' || s === 'ton') return 'MT';
   if(s.startsWith('cum')) return 'CUM';
   if(s.startsWith('sqm')) return 'SQM';
