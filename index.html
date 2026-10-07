@@ -209,6 +209,11 @@ table.ltr-tbl tr.tot td{background:#d9d9d9}
         <div class="t">Building</div>
         <span class="s">Resi / Non-Resi building works</span>
       </button>
+      <button class="opt" data-mode="consult">
+        <div class="ic">📐</div>
+        <div class="t">Consultancy</div>
+        <span class="s">Estimate / drawing / survey — approved consultancy rates</span>
+      </button>
     </div>
     <button class="btn ghost" id="gateBack" style="margin-top:22px">← Change based</button>
   </div>
@@ -333,6 +338,47 @@ table.ltr-tbl tr.tot td{background:#d9d9d9}
       </div>
       <p class="hint">Khaali = auto naam (roads + km + description se). Kuch bhi likhoge to wahi har sheet me chhapega.</p>
     </details>
+  </div>
+
+  <div class="card consult-only" id="consultCard" style="display:none">
+    <h2>Consultancy assistant — TS copy se estimate</h2>
+    <p class="hint" style="margin:0 0 10px">Original kaam ki <b>T.S. copy</b> (PDF / photo) attach karo. Assistant usme se kaam ka naam aur estimated amount nikaal kar, approved consultancy rate se multiply karke estimate bana dega aur General Description bhi likh dega. Neeche ke field khud bhi bhar sakte ho.</p>
+
+    <div id="cnChat" style="border:1px solid var(--rule);background:#fbfcfe;max-height:260px;overflow:auto;padding:10px;font-size:13px"></div>
+    <div class="row-actions" style="margin-top:8px">
+      <input type="file" id="cnFile" accept="image/*,.pdf" style="max-width:260px">
+      <input id="cnMsg" autocomplete="off" placeholder="e.g. building estimate ka consultancy banao" style="flex:1;min-width:180px">
+      <button class="btn accent" id="cnSend" type="button">Send ▶</button>
+      <button class="btn ghost" id="cnKey" type="button" title="Anthropic API key">🔑 Key</button>
+    </div>
+
+    <div class="grid g2" style="margin-top:14px">
+      <div><label for="cnOrigName">Original work ka naam</label><textarea id="cnOrigName" rows="2"></textarea></div>
+      <div>
+        <label for="cnOrigAmt">Original estimated cost (T.S. amount) ₹</label>
+        <input id="cnOrigAmt" class="mono" type="number" step="1" inputmode="decimal">
+        <label for="cnTsRef" style="margin-top:8px">T.S. reference (No. / date / authority)</label>
+        <input id="cnTsRef" placeholder="e.g. T.S. No. 45 dt. 12/08/2026 by E.E., R&B Division, Dahod">
+      </div>
+    </div>
+    <div style="margin-top:10px">
+      <label for="cnArcRef">Approved rate letter reference (GD me aayega)</label>
+      <input id="cnArcRef" placeholder="e.g. E.E. R&B Division Dahod letter No. SK/___ dt. __/__/____">
+    </div>
+    <div style="margin-top:10px">
+      <label>Percentage wale consultancy items (original cost × rate %)</label>
+      <div id="cnPicks"></div>
+      <p class="hint">Building estimate (item 27) ka slab amount ke hisaab se apne aap tick hota hai. Bridge design (21 / 22) chahiye to khud tick karo.</p>
+    </div>
+    <div class="row-actions" style="margin-top:10px">
+      <button class="btn accent" id="cnBuild" type="button">⚙ Estimate banao</button>
+      <span id="cnCalc" class="mono" style="font-size:12px;color:var(--ink-2)"></span>
+    </div>
+    <div style="margin-top:12px">
+      <label for="cnGd">General Description (sirf is estimate ke liye — FACE sheet me chhapega)</label>
+      <textarea id="cnGd" rows="5"></textarea>
+      <p class="hint">"Estimate banao" dabane par apne aap likha jata hai. Yahan edit kar sakte ho. Khaali chhodo to Office Block wala GD chhapega.</p>
+    </div>
   </div>
 
   <div class="card">
@@ -778,6 +824,7 @@ table.ltr-tbl tr.tot td{background:#d9d9d9}
 <script src="project.js"></script>
 <script src="ai-assist.js"></script>
 <script src="gr-rules.js"></script>
+<script src="consult.js"></script>
 <script>
 if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 </script>

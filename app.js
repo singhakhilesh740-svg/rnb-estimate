@@ -282,14 +282,22 @@ const MODE = {
   road: {
     label:'Road', nameLabel:'Road name',
     namePh:'Type any word — Jhalod, Limkheda, SH.62, Sanjeli…',
-    cats:['Hotmix / Road works','Jungle cutting & Geru','Road Furniture','Consultancy'], list:()=>roads.filter(divOK)
+    cats:['Hotmix / Road works','Jungle cutting & Geru','Road Furniture'], list:()=>roads.filter(divOK)
   },
   building: {
     label:'Building', nameLabel:'Building / Work name',
     namePh:'Type building / work location…',
-    cats:['Resi / Non-Resi Building','Consultancy'], list:()=>buildings.filter(divOK)
+    cats:['Resi / Non-Resi Building'], list:()=>buildings.filter(divOK)
+  },
+  /* ARC-only section: sirf consultancy ke approved rates */
+  consult: {
+    label:'Consultancy', nameLabel:'Name of Work (consultancy)',
+    namePh:'e.g. Consultancy services for preparation of detailed estimate & drawings for the work of …',
+    cats:['Consultancy'], list:()=>[]
   }
 };
+/* General Description: estimate ka apna GD ho to wahi, warna Office Block wala */
+function gdText(){ return (est.gd && String(est.gd).trim()) ? String(est.gd).trim() : office.desc; }
 
 /* ------------------------------- helpers ------------------------------- */
 const $  = s => document.querySelector(s);
@@ -325,6 +333,9 @@ function showGateStep(s){
 function setBased(rs){
   est.rateSource = rs; save();
   applyRateSourceUI();
+  /* Consultancy section sirf ARC me */
+  const co = document.querySelector('#gateStepMode .opt[data-mode="consult"]');
+  if(co) co.style.display = rs === 'arc' ? '' : 'none';
   showGateStep('mode');
 }
 function setMode(m){
@@ -346,6 +357,10 @@ function applyModeUI(){
   const showRoad = est.mode === 'road';
   $$('.road-only').forEach(el => el.style.display = showRoad ? '' : 'none');
   $$('.building-only').forEach(el => el.hidden = showRoad);
+  const showCons = est.mode === 'consult';
+  $$('.consult-only').forEach(el => el.style.display = showCons ? '' : 'none');
+  if(showCons && est.rateSource !== 'arc'){ est.rateSource = 'arc'; save(); }
+  if(typeof window.renderConsult === 'function') window.renderConsult();
   if(showRoad){
     if(!est.roadList || !est.roadList.length) est.roadList = [{ name:'', km:'', wcFrom:'', wcTo:'' }];
     renderRoadEntries();
@@ -591,7 +606,7 @@ function buildWorkName(){
     if(ov && String(ov).trim()) return String(ov).trim();
   }
   if(est.wnOverride && String(est.wnOverride).trim()) return String(est.wnOverride).trim();
-  if(est.mode === 'building'){
+  if(est.mode === 'building' || est.mode === 'consult'){
     if(!est.road) return '—';
     return String(est.road).trim();
   }
@@ -1512,8 +1527,8 @@ async function _buildOneSubSheets(wb, opts){
   f.mergeCells('D15:F15'); put(f, 'D15', est.chkBy, ARIAL(11), {vertical:'top'});
   put(f, 'B16', 'Call or Authority            ', ARIAL(11), {vertical:'top'});
   f.mergeCells('A17:F17'); put(f, 'A17', 'GENERAL DESCRIPTION', ARIAL(11, true), CTRC);
-  f.mergeCells('B18:F18'); put(f, 'B18', '           ' + office.desc, ARIAL(11), JUST);
-  fitRow(f, 18, '           ' + office.desc, faceWide, 11, 40);
+  f.mergeCells('B18:F18'); put(f, 'B18', '           ' + gdText(), ARIAL(11), JUST);
+  fitRow(f, 18, '           ' + gdText(), faceWide, 11, 40);
   }
   /* ---------- abst. ---------- */
   const a = wb.addWorksheet(abstName, { pageSetup:{ paperSize:9, orientation:'portrait',
@@ -2160,7 +2175,7 @@ $('#btnPdf').onclick = () => {
   doc.text('Call or Authority', lx, y); y += lh + 8;
   doc.setFont('helvetica','bold'); doc.text('GENERAL DESCRIPTION', W/2, y, {align:'center'}); y += 16;
   doc.setFont('helvetica','normal'); doc.setFontSize(10);
-  const gd = doc.splitTextToSize('        ' + office.desc, W - 2*M);
+  const gd = doc.splitTextToSize('        ' + gdText(), W - 2*M);
   doc.text(gd, M, y, {maxWidth:W - 2*M, align:'justify'});
 
   /* ================= abst. (portrait, gridded) ================= */
