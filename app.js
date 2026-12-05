@@ -316,7 +316,8 @@ function save(){
   if(window.project && Array.isArray(window.project.subs) && window.project.subs.length &&
      window.project.subs[window.project.active]){
     window.project.subs[window.project.active].est = JSON.parse(JSON.stringify(est));
-    store.set('rnb_project', window.project);
+    /* active workspace apni key me — Project: rnb_project, General Repair: rnb_repair */
+    store.set(window.project.kind === 'repair' ? 'rnb_repair' : 'rnb_project', window.project);
   }
 }
 
@@ -1819,11 +1820,14 @@ async function buildWorkbook(){
     const savedIdx = window.project.active;
     if(window.project.subs[savedIdx]) window.project.subs[savedIdx].est = savedEst;
 
-    /* parent identity sheets first */
+    /* parent identity sheets first.
+       General Repair workspace me sirf FACE + G.D. + Recap — Performa-C aur
+       RCC Calculation nahi. */
+    const isRepairWs = window.project.kind === 'repair';
     if(typeof projFaceSheet     === 'function') projFaceSheet(wb);
     if(typeof projGDSheet       === 'function') projGDSheet(wb);
-    if(typeof projPerformaSheet === 'function') projPerformaSheet(wb);
-    if(typeof projRCCSheet      === 'function') projRCCSheet(wb);
+    if(!isRepairWs && typeof projPerformaSheet === 'function') projPerformaSheet(wb);
+    if(!isRepairWs && typeof projRCCSheet      === 'function') projRCCSheet(wb);
 
     /* Recap sits right after RCC calc — before the first sub-estimate */
     if(typeof projRecapSheet === 'function') projRecapSheet(wb);
@@ -2398,13 +2402,17 @@ function loadSaved(id){
     if(window.project.subs[window.project.active]){
       window.project.subs[window.project.active].est = JSON.parse(JSON.stringify(est));
     }
-    store.set('rnb_project', window.project);
+    /* record Project ka tha ya General Repair ka — usi workspace me wapas */
+    if(window.project.kind !== 'repair') window.project.kind = 'project';
+    store.set(window.project.kind === 'repair' ? 'rnb_repair' : 'rnb_project', window.project);
+    store.set('rnb_ws', window.project.kind);
   } else {
     /* record has no project → clear any lingering project so single-est
        mode is honoured */
-    window.project = { active:0, subs:[], meta: (window.project && window.project.meta) ||
+    window.project = { kind:'project', active:0, subs:[], meta: (window.project && window.project.kind !== 'repair' && window.project.meta) ||
                        { face:{}, gd:{}, performa:{buildings:[],spec:{},landAvailability:{},recoverable:{}}, rcc:{concreteMix:[]}, recap:{extras:[],lumpSum:[]} } };
     store.set('rnb_project', window.project);
+    store.set('rnb_ws', 'project');
   }
   currentSavedId = id;
   save();
@@ -2415,6 +2423,7 @@ function loadSaved(id){
   applyModeUI(); refreshHints(); refreshWorkName(); renderItemBlocks(); renderPreview();
   if(typeof applySubModeUI === 'function') applySubModeUI();
   if(typeof renderProject === 'function') renderProject();
+  if(typeof window.renderRepair === 'function') window.renderRepair();
   $$('nav.tabs button')[0].click();
   toast('Loaded: ' + rec.name);
 }

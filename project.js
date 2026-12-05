@@ -135,7 +135,9 @@
     if(window.project.subs.length && window.project.subs[window.project.active]){
       window.project.subs[window.project.active].est = JSON.parse(JSON.stringify(est));
     }
-    store.set('rnb_project', window.project);
+    /* active workspace apni hi key me jaye — Project ka rnb_project,
+       General Repair ka rnb_repair (repair.js). */
+    store.set(window.project.kind === 'repair' ? 'rnb_repair' : 'rnb_project', window.project);
   }
   window.projSave = projSave;
 
@@ -917,19 +919,21 @@
       bn.style.cssText = 'border-left:4px solid #c85a2e;background:#fff6f0';
       est_sec.insertBefore(bn, est_sec.firstElementChild);
     }
+    const parentLbl = (window.project && window.project.kind === 'repair') ? 'General Repair' : 'Project';
     bn.innerHTML =
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">' +
         '<div>' +
           '<div style="font-size:12px;color:#8a4b2c;text-transform:uppercase;letter-spacing:.05em">Sub-estimate ' +
             (window.project.active + 1) + ' / ' + window.project.subs.length + '</div>' +
           '<div style="font-size:16px;font-weight:700;color:#123a5e">' + esc(sub.name || ('Sub ' + (window.project.active+1))) + '</div>' +
-          '<div style="font-size:12px;color:#456;margin-top:2px">Name of Work: <b>' + esc(pName) + '</b> <span style="color:#888">(Project tab se — yahan likhne ki zaroorat nahi)</span></div>' +
+          '<div style="font-size:12px;color:#456;margin-top:2px">Name of Work: <b>' + esc(pName) + '</b> <span style="color:#888">(' + parentLbl + ' tab se — yahan likhne ki zaroorat nahi)</span></div>' +
         '</div>' +
-        '<button class="btn ghost" id="projEstBackBtn" style="padding:5px 12px">← Project tab</button>' +
+        '<button class="btn ghost" id="projEstBackBtn" style="padding:5px 12px">← ' + parentLbl + ' tab</button>' +
       '</div>';
     const back = document.getElementById('projEstBackBtn');
     if(back) back.onclick = () => {
-      const pb = document.querySelector('nav.tabs button[data-tab="proj"]');
+      const tgt = (window.project && window.project.kind === 'repair') ? 'repair' : 'proj';
+      const pb = document.querySelector('nav.tabs button[data-tab="' + tgt + '"]');
       if(pb) pb.click();
     };
   }
@@ -937,6 +941,12 @@
 
   function renderProject(){
     ensureTab();
+    /* General Repair workspace khula ho to Project tab ke fields mat chhedo —
+       repair.js apna render khud sambhalta hai. */
+    if(window.project && window.project.kind === 'repair'){
+      if(typeof window.renderRepair === 'function') window.renderRepair();
+      return;
+    }
     bindMeta();
     renderPCBuildings();
     renderRCComputed();
@@ -1380,6 +1390,8 @@
   /* ---------- Add all project pages to a jsPDF doc ---------- */
   function pdfPages(doc){
     const rec = buildRecapRows();
+    /* General Repair me Performa-C aur RCC Calculation sheets nahi chhapti */
+    const REPAIR = !!(window.project && window.project.kind === 'repair');
 
     /* FACE */
     let { W, H, M } = pdfHelpers(doc);
@@ -1450,6 +1462,7 @@
     pdfSignPair(doc, sigY, M, W);
 
     /* Performa - C */
+    if(!REPAIR){
     doc.addPage('a4','portrait');
     y = 60;
     doc.setFont('helvetica','bold'); doc.setFontSize(14);
@@ -1518,8 +1531,10 @@
       columnStyles: { 0:{ cellWidth:22, halign:'center' }, 1:{ cellWidth:200 }, 2:{ cellWidth:'auto' } }
     });
     pdfSignPair(doc, doc.lastAutoTable.finalY + 40, M, W);
+    }
 
     /* RCC */
+    if(!REPAIR){
     doc.addPage('a4','portrait');
     y = 56;
     const rc = window.project.meta.rcc, c = rccCompute();
@@ -1565,6 +1580,7 @@
       columnStyles: { 0:{ cellWidth:26, halign:'center' }, 1:{ cellWidth:270 }, 2:{ cellWidth:'auto', halign:'center' } }
     });
     pdfSignPair(doc, doc.lastAutoTable.finalY + 42, M, W);
+    }
 
     /* Recap */
     doc.addPage('a4','portrait');
