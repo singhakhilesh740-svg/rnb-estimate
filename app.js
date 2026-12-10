@@ -889,10 +889,22 @@ function openChangeItemModal(li){
   allItems = ra.concat(sor).concat(arc);
 
   let chgTypeFilter = '';  // '' | 'ra' | 'sor' | 'arc'
+  let chgBldgFilter = '';  // '' or building origin key
   const chipBox = overlay.querySelector('#chgFilterChips');
+
+  // Extract unique building origins from RA items
+  const raBldgs = {};
+  ra.forEach(e => {
+    const o = (e.raw && e.raw.ra && (e.raw.ra.origin || e.raw.ra.source)) || '';
+    // Group by building prefix (before RA-N suffix)
+    const key = o.replace(/\s*RA-?\d+$/i, '').replace(/\s*\(SOR.*?\)\s*/g,'').trim();
+    if(key) { if(!raBldgs[key]) raBldgs[key] = 0; raBldgs[key]++; }
+  });
+  const bldgKeys = Object.keys(raBldgs).sort();
+
   function renderChips(){
     const raC = ra.length, sorC = sor.length, arcC = arc.length;
-    chipBox.innerHTML = [
+    let html = [
       {k:'', label:'All ('+allItems.length+')'},
       raC ? {k:'ra', label:'RA ('+raC+')'} : null,
       sorC ? {k:'sor', label:'SOR ('+sorC+')'} : null,
@@ -900,8 +912,24 @@ function openChangeItemModal(li){
     ].filter(Boolean).map(c =>
       `<button data-chgtype="${c.k}" style="padding:4px 12px;border-radius:16px;font-size:12px;cursor:pointer;border:1px solid var(--border,#ccc);background:${chgTypeFilter===c.k?'var(--accent,#1a56db)':'transparent'};color:${chgTypeFilter===c.k?'#fff':'var(--ink,#333)'}">${c.label}</button>`
     ).join('');
+    // Show building sub-filter when RA is selected
+    if(chgTypeFilter === 'ra' && bldgKeys.length > 1){
+      html += '<div style="width:100%;margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;overflow-x:auto">';
+      html += `<button data-chgbldg="" style="padding:3px 10px;border-radius:12px;font-size:11px;cursor:pointer;border:1px solid var(--border,#ccc);background:${!chgBldgFilter?'#2e7d32':'transparent'};color:${!chgBldgFilter?'#fff':'var(--ink,#555)'}">Sab (${raC})</button>`;
+      bldgKeys.forEach(bk => {
+        const short = bk.length > 25 ? bk.slice(0,22)+'…' : bk;
+        html += `<button data-chgbldg="${esc(bk)}" title="${esc(bk)}" style="padding:3px 10px;border-radius:12px;font-size:11px;cursor:pointer;border:1px solid var(--border,#ccc);white-space:nowrap;background:${chgBldgFilter===bk?'#2e7d32':'transparent'};color:${chgBldgFilter===bk?'#fff':'var(--ink,#555)'}">${esc(short)} (${raBldgs[bk]})</button>`;
+      });
+      html += '</div>';
+    }
+    chipBox.innerHTML = html;
     chipBox.querySelectorAll('[data-chgtype]').forEach(b => b.onclick = () => {
       chgTypeFilter = chgTypeFilter === b.dataset.chgtype ? '' : b.dataset.chgtype;
+      chgBldgFilter = '';
+      renderChips(); renderResults(inp.value);
+    });
+    chipBox.querySelectorAll('[data-chgbldg]').forEach(b => b.onclick = () => {
+      chgBldgFilter = chgBldgFilter === b.dataset.chgbldg ? '' : b.dataset.chgbldg;
       renderChips(); renderResults(inp.value);
     });
   }
@@ -910,10 +938,18 @@ function openChangeItemModal(li){
   function renderResults(q){
     const lq = (q || '').toLowerCase().trim();
     let pool = chgTypeFilter ? allItems.filter(it => it.type === chgTypeFilter) : allItems;
+    // Apply building sub-filter for RA
+    if(chgBldgFilter && chgTypeFilter === 'ra'){
+      pool = pool.filter(it => {
+        const o = (it.raw && it.raw.ra && (it.raw.ra.origin || it.raw.ra.source)) || '';
+        const key = o.replace(/\s*RA-?\d+$/i, '').replace(/\s*\(SOR.*?\)\s*/g,'').trim();
+        return key === chgBldgFilter;
+      });
+    }
     const filtered = lq ? pool.filter(it => {
       const s = it.search || [it.label, it.meta].join(' ').toLowerCase();
       return lq.split(/\s+/).every(w => s.includes(w));
-    }) : pool.slice(0, 50);
+    }) : pool.slice(0, 100);
     if(!filtered.length){
       box.innerHTML = '<div style="padding:20px;text-align:center;color:var(--ink-2,#888)">Koi item nahi mila. Alag keyword try karo.</div>';
       return;
