@@ -719,6 +719,7 @@ function renderItemBlocks(){
     const converted = div !== 1;
     return `<div class="itemblock">
       <h3><span>Item No. ${li + 1}</span>
+        <button class="btn ghost" style="padding:4px 9px;margin-right:4px" data-chgline="${li}">🔄 Change</button>
         <button class="btn danger" style="padding:4px 9px" data-rmline="${li}">Remove</button></h3>
       <div class="itemdesc">${(l.shortDesc && String(l.desc||'').length > 220)
         ? `<b>${esc(l.shortDesc)}</b><details style="margin-top:4px"><summary style="cursor:pointer;font-size:11px;color:#567">Full description (estimate me yahi jayegi)</summary><div style="margin-top:4px">${esc(l.desc)}</div></details>`
@@ -837,7 +838,112 @@ function renderItemBlocks(){
     save(); renderItemBlocks(); });
   box.querySelectorAll('[data-rmline]').forEach(b => b.onclick = () => {
     est.lines.splice(+b.dataset.rmline, 1); save(); renderItemBlocks(); });
+  box.querySelectorAll('[data-chgline]').forEach(b => b.onclick = () => {
+    openChangeItemModal(+b.dataset.chgline); });
   refreshTotals();
+}
+
+/* ------------------------------- Change Item Modal ------------------------------- */
+function openChangeItemModal(li){
+  let overlay = document.getElementById('changeItemOverlay');
+  if(overlay) overlay.remove();
+  overlay = document.createElement('div');
+  overlay.id = 'changeItemOverlay';
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;padding:16px';
+  const l = est.lines[li];
+  overlay.innerHTML = `
+    <div style="background:var(--bg,#fff);border-radius:12px;width:100%;max-width:600px;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.25)">
+      <div style="padding:16px 20px;border-bottom:1px solid var(--border,#ddd);display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <h3 style="margin:0;font-size:16px">🔄 Change Item No. ${li+1}</h3>
+          <div style="font-size:11px;color:var(--ink-2,#666);margin-top:4px">Measurements same rahenge — sirf item badlega</div>
+        </div>
+        <button id="chgClose" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--ink-2,#666);padding:4px 8px">✕</button>
+      </div>
+      <div style="padding:12px 20px 8px">
+        <input id="chgSearch" type="text" placeholder="Item search karo (name, number, unit)…" style="width:100%;padding:10px 14px;border:1px solid var(--border,#ccc);border-radius:8px;font-size:14px;box-sizing:border-box">
+      </div>
+      <div id="chgResults" style="flex:1;overflow-y:auto;padding:0 20px 16px;min-height:200px"></div>
+    </div>`;
+  document.body.appendChild(overlay);
+
+  const close = () => overlay.remove();
+  overlay.querySelector('#chgClose').onclick = close;
+  overlay.addEventListener('click', e => { if(e.target === overlay) close(); });
+
+  const inp = overlay.querySelector('#chgSearch');
+  const box = overlay.querySelector('#chgResults');
+  let allItems = [];
+
+  // Build combined item list (same logic as main item picker)
+  const rs = rsKey();
+  if(rs === 'sor'){
+    const ra = raEntries();
+    const sor = sorItems.filter(it => it.desc && divOK(it)).map(it => ({
+      label: it.desc.length > 150 ? it.desc.slice(0,150)+'…' : it.desc,
+      meta: 'SOR '+it.itemNo+' · ₹ '+fmt(n(it.rate))+' / '+it.unit+(it.cat ? ' · '+it.cat : ''),
+      search: [it.desc, it.unit, it.itemNo, it.cat].join(' ').toLowerCase(), raw: it, type:'sor' }));
+    const raList = ra.map(e => ({ ...e, type:'ra' }));
+    allItems = raList.concat(sor);
+  } else {
+    allItems = items.filter(it => divOK(it)).map(it => ({
+      label: it.desc.length > 150 ? it.desc.slice(0,150)+'…' : it.desc,
+      meta: 'No.'+it.itemNo+' · ₹ '+fmt(n(it.rate))+' / '+it.unit+(it.cat ? ' · '+it.cat : ''),
+      search: [it.desc, it.unit, it.itemNo, it.cat].join(' ').toLowerCase(), raw: it, type:'arc' }));
+  }
+
+  function renderResults(q){
+    const lq = (q || '').toLowerCase().trim();
+    const filtered = lq ? allItems.filter(it => {
+      const s = it.search || [it.label, it.meta].join(' ').toLowerCase();
+      return lq.split(/\s+/).every(w => s.includes(w));
+    }) : allItems.slice(0, 50);
+    if(!filtered.length){
+      box.innerHTML = '<div style="padding:20px;text-align:center;color:var(--ink-2,#888)">Koi item nahi mila. Alag keyword try karo.</div>';
+      return;
+    }
+    box.innerHTML = filtered.slice(0, 60).map((it, i) => `
+      <div data-pick="${i}" style="padding:10px 12px;border:1px solid var(--border,#e0e0e0);border-radius:8px;margin-bottom:6px;cursor:pointer;transition:background .15s"
+           onmouseover="this.style.background='var(--bg-hover,#f5f5f5)'" onmouseout="this.style.background=''">
+        <div style="font-size:13px;line-height:1.4">${esc(it.label)}</div>
+        <div style="font-size:11px;color:var(--ink-2,#888);margin-top:3px">${esc(it.meta)}</div>
+      </div>`).join('') + (filtered.length > 60 ? '<div style="padding:8px;text-align:center;color:var(--ink-2,#888);font-size:12px">Aur results ke liye search narrow karo…</div>' : '');
+
+    box.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => {
+      const picked = filtered[+el.dataset.pick];
+      if(!picked) return;
+      const it = picked.raw;
+      // Replace item metadata, keep measurements
+      if(it && it.ra){
+        const full = String(it.ra.longDesc || it.ra.desc || '');
+        l.appRateNo = it.ra.itemNo || '';
+        l.desc = full + (it.floor ? ' — ' + it.floor : '');
+        l.shortDesc = it.ra.desc || '';
+        l.rate = it.rate;
+        l.unit = it.ra.unit || 'Cum';
+        l.cat = 'Rate Analysis';
+        l.raId = it.ra.id;
+        l.raFloor = it.floor || null;
+      } else {
+        l.appRateNo = it.itemNo || '';
+        l.desc = it.desc;
+        l.shortDesc = '';
+        l.rate = it.rate;
+        l.unit = it.unit || 'MT';
+        l.cat = it.cat || '';
+        l.raId = undefined;
+        l.raFloor = undefined;
+      }
+      save(); renderItemBlocks();
+      if(typeof renderPreview === 'function') renderPreview();
+      close();
+      toast('Item No. '+(li+1)+' change ho gaya — measurements same hain.');
+    });
+  }
+
+  renderResults('');
+  inp.oninput = () => renderResults(inp.value);
+  setTimeout(() => inp.focus(), 100);
 }
 
 /* ------------------------------- data tables ------------------------------- */
