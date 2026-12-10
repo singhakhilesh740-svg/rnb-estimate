@@ -455,6 +455,8 @@
           <p class="hint" style="margin:0 0 8px">Yahin se sub-estimate add karo, naam badlo, order change karo ya <b>Prepare ✎</b> se uska Abstract + Measurement kholo. QC/WC/GST + Lump Sum yahi ek baar lagte hain.</p>
           <div class="row-actions" style="margin:0 0 10px">
             <button class="btn accent" id="rcpAddSub">+ Add sub-estimate</button>
+            <button class="btn ghost" id="rcpImportSub" style="margin-left:6px">📥 Import from File</button>
+            <input type="file" id="rcpImportFile" accept=".xls,.xlsx" style="display:none">
           </div>
           <div id="recapPreview"></div>
 
@@ -794,6 +796,212 @@
     };
   }
 
+  /* ---- Import sub-estimate from Excel file ---- */
+  function wireImportSub(){
+    const btn = document.getElementById('rcpImportSub');
+    const inp = document.getElementById('rcpImportFile');
+    if(!btn || !inp) return;
+    btn.onclick = () => { inp.value = ''; inp.click(); };
+    inp.onchange = () => {
+      const file = inp.files && inp.files[0];
+      if(!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array'});
+          const sheetNames = wb.SheetNames;
+          if(sheetNames.length < 2){ toast('File me kam se kam 2 sheets chahiye (Measurement + Abstract).'); return; }
+          const measRows = XLSX.utils.sheet_to_json(wb.Sheets[sheetNames[0]], {header:1, blankrows:true, defval:null});
+          const absRows  = XLSX.utils.sheet_to_json(wb.Sheets[sheetNames[1]], {header:1, blankrows:true, defval:null});
+          const parsed = parseImportSheets(measRows, absRows);
+          if(!parsed.length){ toast('Koi item parse nahi ho paya. File format check karo.'); return; }
+          /* Create sub-estimate with imported items */
+          const subName = prompt('Import hone wala sub-estimate ka naam:', file.name.replace(/\.(xlsx?|csv)$/i,'')) || file.name.replace(/\.(xlsx?|csv)$/i,'');
+          if(subName === null) return;
+          importAsSub(subName, parsed);
+          toast(parsed.length + ' items import ho gaye — "' + subName + '" sub-estimate me.');
+        } catch(err) {
+          console.error('Import error:', err);
+          toast('File parse error: ' + err.message);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    };
+  }
+
+  /* Parse Measurement + Abstract sheets into array of item objects */
+  function parseImportSheets(measRows, absRows){
+    /* --- Build abstract lookup: itemNo -> { desc, sorRef, raNo, qty, unit, rate, rateLoaded, amount } --- */
+    const absMap = {};
+    /* Find header row in abstract (look for "Item No" or "Item No." in col A) */
+    let absHdr = -1;
+    for(let i = 0; i < Math.min(absRows.length, 15); i++){
+      const a = String(absRows[i] && absRows[i][0] || '').toLowerCase().replace(/[^a-z]/g,'');
+      if(a === 'itemno' || a === 'srno' || a === 'sno' || a === 'item'){
+        absHdr = i; break;
+      }
+    }
+    if(absHdr < 0) absHdr = 4; /* default: row 5 (index 4) is header */
+    for(let i = absHdr + 1; i < absRows.length; i++){
+      const row = absRows[i];
+      if(!row) continue;
+      const itemNo = parseInt(row[0]);
+      if(!itemNo || itemNo < 1) continue;
+      const sorRef = String(row[2] || '').trim();
+      const raNo   = row[3] != null ? String(row[3]).trim() : '';
+      const qty    = n(row[4]);
+      const unit   = String(row[5] || 'Cumt').trim();
+      const rate   = n(row[6]);
+      const rateL  = n(row[7]);
+      const amount = n(row[8]);
+      /* Extract SOR itemNo from sorRef like "{S.O.R. It.No.04001A P.No.33}" */
+      let appRateNo = '';
+      const sm = sorRef.match(/It\.?\s*No\.?\s*([A-Za-z0-9]+)/i);
+      if(sm) appRateNo = sm[1];
+      if(raNo && !appRateNo) appRateNo = raNo;
+      absMap[itemNo] = {
+        desc: String(row[1] || '').trim(),
+        sorRef, raNo, qty, unit, rate, rateLoaded: rateL, amount, appRateNo
+      };
+    }
+
+    /* --- Parse Measurement sheet: identify items and their measurement rows --- */
+    const items = [];
+    let curItem = null;
+    /* Find the first item header row (col A has integer >= 1 and col B has text) */
+    let startRow = 0;
+    for(let i = 0; i < measRows.length; i++){
+      const a = measRows[i] && measRows[i][0];
+      if(a != null && Number.isInteger(Number(a)) && Number(a) >= 1 && measRows[i][1]){
+        startRow = i; break;
+      }
+    }
+
+    for(let i = startRow; i < measRows.length; i++){
+      const row = measRows[i];
+      if(!row) continue;
+      const colA = row[0];     /* Item No */
+      const colB = row[1];     /* Description / chainage */
+      const colD = row[3];     /* Cross-ref item no (for "As per Item no. X") */
+      const colE = row[4];     /* Nos (first) */
+      const colF = row[5];     /* Nos (second) */
+      const colG = row[6];     /* Length */
+      const colH = row[7];     /* Width */
+      const colI = row[8];     /* Height/Depth or "Total"/"Say" */
+      const colJ = row[9];     /* Total qty */
+      const colK = row[10];    /* Unit (only on Say row) */
+
+      /* Check if this is a new item header: col A is a positive integer */
+      if(colA != null && Number.isInteger(Number(colA)) && Number(colA) >= 1 && colB){
+        /* Save previous item */
+        if(curItem) items.push(curItem);
+        const iNo = Number(colA);
+        const abs = absMap[iNo] || {};
+        curItem = {
+          itemNo: iNo,
+          desc: String(colB).trim(),
+          unit: abs.unit || 'Cumt',
+          rate: abs.rate || 0,
+          appRateNo: abs.appRateNo || '',
+          sorRef: abs.sorRef || '',
+          raNo: abs.raNo || '',
+          sayQty: abs.qty || 0,
+          rows: []
+        };
+        continue;
+      }
+
+      if(!curItem) continue;
+
+      /* Check for Total row: col I == "Total" */
+      const iStr = String(colI || '').trim().toLowerCase();
+      if(iStr === 'total'){
+        /* Total row — skip, we compute from rows */
+        continue;
+      }
+      /* Check for Say row: col I == "Say" */
+      if(iStr === 'say'){
+        if(colJ != null) curItem.sayQty = n(colJ);
+        if(colK) curItem.unit = String(colK).trim();
+        continue;
+      }
+
+      /* Measurement row: needs at least some dimension data */
+      const hasNums = (colE != null && colE !== '') || (colF != null && colF !== '') ||
+                      (colG != null && colG !== '') || (colH != null && colH !== '') ||
+                      (colI != null && colI !== '' && !isNaN(Number(colI)));
+      const ch = String(colB || '').trim();
+
+      if(hasNums){
+        /* Regular measurement row or cross-reference row */
+        curItem.rows.push({
+          ch:   ch,
+          nos:  colE != null ? String(colE) : '',
+          nos2: colF != null ? String(colF) : '',
+          len:  colG != null ? String(colG) : '',
+          wid:  colH != null ? String(colH) : '',
+          thk:  (colI != null && !isNaN(Number(colI))) ? String(colI) : '',
+          den:  '',
+          days: '',
+          hrs:  ''
+        });
+      } else if(ch && !hasNums){
+        /* Grouping header row (like "Column Footing", "Horizontal", etc.) —
+           add as a row with just the chainage/label for context */
+        curItem.rows.push({
+          ch: ch, nos:'', nos2:'', len:'', wid:'', thk:'', den:'', days:'', hrs:''
+        });
+      }
+    }
+    /* Push last item */
+    if(curItem) items.push(curItem);
+    return items;
+  }
+
+  /* Create a new sub-estimate from parsed items */
+  function importAsSub(name, parsedItems){
+    if(!window.project.subs.length) ensureFirstSub();
+    /* stash current est into active sub */
+    if(window.project.subs[window.project.active]){
+      window.project.subs[window.project.active].est = JSON.parse(JSON.stringify(est));
+    }
+    /* Build est.lines from parsed items */
+    const lines = parsedItems.map(item => {
+      const rows = item.rows.length ? item.rows : [{ ch:'', nos:'', nos2:'', len:'', wid:'', thk:'', den:'', days:'', hrs:'' }];
+      return {
+        appRateNo: item.appRateNo || '',
+        desc: item.desc,
+        shortDesc: item.desc.length > 220 ? item.desc.substring(0, 80) : '',
+        rate: item.rate,
+        unit: item.unit,
+        cat: '',
+        sayOverride: item.sayQty || null,
+        mfmt: 'std',
+        rows: rows,
+        _importSorRef: item.sorRef || '',
+        _importRaNo: item.raNo || ''
+      };
+    });
+    const blank = {
+      mode: est.mode || 'building',
+      rateSource: 'sor',
+      road: '', roadList: [], workDescList: [],
+      prepBy: est.prepBy || '', chkBy: est.chkBy || '',
+      qc: 0, lc: n(est.lc) || 0, gst: 0,
+      lines: lines
+    };
+    window.project.subs.push({ name: (name || '').trim() || ('Imported ' + (window.project.subs.length+1)), est: blank });
+    window.project.active = window.project.subs.length - 1;
+    est = JSON.parse(JSON.stringify(blank));
+    save(); projSave();
+    if(typeof applyModeUI === 'function') applyModeUI();
+    if(typeof renderItemBlocks === 'function') renderItemBlocks();
+    if(typeof refreshWorkName === 'function') refreshWorkName();
+    if(typeof refreshTotals === 'function') refreshTotals();
+    if(typeof renderPreview === 'function') renderPreview();
+    renderProject();
+  }
+
   function renderRecapExtras(){
     const wrap = document.getElementById('rcpExtras');
     if(!wrap) return;
@@ -955,6 +1163,7 @@
     renderRecapLump();
     renderRecapPreview();
     wireRecapAddSub();
+    wireImportSub();
     syncEstBanner();
   }
   window.renderProject = renderProject;
