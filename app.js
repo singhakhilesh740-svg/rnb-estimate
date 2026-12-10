@@ -860,9 +860,10 @@ function openChangeItemModal(li){
         </div>
         <button id="chgClose" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--ink-2,#666);padding:4px 8px">✕</button>
       </div>
-      <div style="padding:12px 20px 8px">
+      <div style="padding:12px 20px 4px">
         <input id="chgSearch" type="text" placeholder="Item search karo (name, number, unit)…" style="width:100%;padding:10px 14px;border:1px solid var(--border,#ccc);border-radius:8px;font-size:14px;box-sizing:border-box">
       </div>
+      <div id="chgFilterChips" style="padding:4px 20px 8px;display:flex;gap:6px;flex-wrap:wrap"></div>
       <div id="chgResults" style="flex:1;overflow-y:auto;padding:0 20px 16px;min-height:200px"></div>
     </div>`;
   document.body.appendChild(overlay);
@@ -875,29 +876,44 @@ function openChangeItemModal(li){
   const box = overlay.querySelector('#chgResults');
   let allItems = [];
 
-  // Build combined item list (same logic as main item picker)
-  const rs = rsKey();
-  if(rs === 'sor'){
-    const ra = raEntries();
-    const sor = sorItems.filter(it => it.desc && divOK(it)).map(it => ({
-      label: it.desc.length > 150 ? it.desc.slice(0,150)+'…' : it.desc,
-      meta: 'SOR '+it.itemNo+' · ₹ '+fmt(n(it.rate))+' / '+it.unit+(it.cat ? ' · '+it.cat : ''),
-      search: [it.desc, it.unit, it.itemNo, it.cat].join(' ').toLowerCase(), raw: it, type:'sor' }));
-    const raList = ra.map(e => ({ ...e, type:'ra' }));
-    allItems = raList.concat(sor);
-  } else {
-    allItems = items.filter(it => divOK(it)).map(it => ({
-      label: it.desc.length > 150 ? it.desc.slice(0,150)+'…' : it.desc,
-      meta: 'No.'+it.itemNo+' · ₹ '+fmt(n(it.rate))+' / '+it.unit+(it.cat ? ' · '+it.cat : ''),
-      search: [it.desc, it.unit, it.itemNo, it.cat].join(' ').toLowerCase(), raw: it, type:'arc' }));
+  // Build combined item list — ALL sources: RA + SOR + ARC (sab dikhao)
+  const ra = raEntries().map(e => ({ ...e, type:'ra' }));
+  const sor = sorItems.filter(it => it.desc).map(it => ({
+    label: it.desc.length > 150 ? it.desc.slice(0,150)+'…' : it.desc,
+    meta: 'SOR '+it.itemNo+' · ₹ '+fmt(n(it.rate))+' / '+it.unit+(it.cat ? ' · '+it.cat : ''),
+    search: [it.desc, it.unit, it.itemNo, it.cat].join(' ').toLowerCase(), raw: it, type:'sor' }));
+  const arc = items.filter(it => it.desc).map(it => ({
+    label: it.desc.length > 150 ? it.desc.slice(0,150)+'…' : it.desc,
+    meta: 'ARC No.'+it.itemNo+' · ₹ '+fmt(n(it.rate))+' / '+it.unit+(it.cat ? ' · '+it.cat : ''),
+    search: [it.desc, it.unit, it.itemNo, it.cat].join(' ').toLowerCase(), raw: it, type:'arc' }));
+  allItems = ra.concat(sor).concat(arc);
+
+  let chgTypeFilter = '';  // '' | 'ra' | 'sor' | 'arc'
+  const chipBox = overlay.querySelector('#chgFilterChips');
+  function renderChips(){
+    const raC = ra.length, sorC = sor.length, arcC = arc.length;
+    chipBox.innerHTML = [
+      {k:'', label:'All ('+allItems.length+')'},
+      raC ? {k:'ra', label:'RA ('+raC+')'} : null,
+      sorC ? {k:'sor', label:'SOR ('+sorC+')'} : null,
+      arcC ? {k:'arc', label:'ARC ('+arcC+')'} : null
+    ].filter(Boolean).map(c =>
+      `<button data-chgtype="${c.k}" style="padding:4px 12px;border-radius:16px;font-size:12px;cursor:pointer;border:1px solid var(--border,#ccc);background:${chgTypeFilter===c.k?'var(--accent,#1a56db)':'transparent'};color:${chgTypeFilter===c.k?'#fff':'var(--ink,#333)'}">${c.label}</button>`
+    ).join('');
+    chipBox.querySelectorAll('[data-chgtype]').forEach(b => b.onclick = () => {
+      chgTypeFilter = chgTypeFilter === b.dataset.chgtype ? '' : b.dataset.chgtype;
+      renderChips(); renderResults(inp.value);
+    });
   }
+  renderChips();
 
   function renderResults(q){
     const lq = (q || '').toLowerCase().trim();
-    const filtered = lq ? allItems.filter(it => {
+    let pool = chgTypeFilter ? allItems.filter(it => it.type === chgTypeFilter) : allItems;
+    const filtered = lq ? pool.filter(it => {
       const s = it.search || [it.label, it.meta].join(' ').toLowerCase();
       return lq.split(/\s+/).every(w => s.includes(w));
-    }) : allItems.slice(0, 50);
+    }) : pool.slice(0, 50);
     if(!filtered.length){
       box.innerHTML = '<div style="padding:20px;text-align:center;color:var(--ink-2,#888)">Koi item nahi mila. Alag keyword try karo.</div>';
       return;
@@ -906,7 +922,7 @@ function openChangeItemModal(li){
       <div data-pick="${i}" style="padding:10px 12px;border:1px solid var(--border,#e0e0e0);border-radius:8px;margin-bottom:6px;cursor:pointer;transition:background .15s"
            onmouseover="this.style.background='var(--bg-hover,#f5f5f5)'" onmouseout="this.style.background=''">
         <div style="font-size:13px;line-height:1.4">${esc(it.label)}</div>
-        <div style="font-size:11px;color:var(--ink-2,#888);margin-top:3px">${esc(it.meta)}</div>
+        <div style="font-size:11px;color:var(--ink-2,#888);margin-top:3px"><span style="display:inline-block;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:700;margin-right:4px;background:${it.type==='ra'?'#e8f5e9;color:#2e7d32':it.type==='sor'?'#e3f2fd;color:#1565c0':'#fff3e0;color:#e65100'}">${(it.type||'').toUpperCase()}</span>${esc(it.meta)}</div>
       </div>`).join('') + (filtered.length > 60 ? '<div style="padding:8px;text-align:center;color:var(--ink-2,#888);font-size:12px">Aur results ke liye search narrow karo…</div>' : '');
 
     box.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => {

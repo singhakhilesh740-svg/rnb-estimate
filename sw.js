@@ -1,4 +1,4 @@
-const CACHE = 'rnb-estimate-v67';
+const CACHE = 'rnb-estimate-v68';
 const CORE = [
   './', './index.html', './app.js', './data.js', './ra-data.js', './ra-engine.js',
   './auth.js', './letter.js', './project.js', './repair.js', './ai-assist.js', './gr-rules.js', './consult.js', './manifest.json',
