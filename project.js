@@ -825,20 +825,17 @@
           const absRows  = toRows(absSn);
           const parsed = parseImportSheets(measRows, absRows);
           if(!parsed.length){ toast('Koi item parse nahi ho paya. File format check karo.'); return; }
-          /* Parse RA sheets (3rd sheet onwards) */
-          const raSheets = [];
-          for(let si = 0; si < sheetNames.length; si++){
-            const sn = sheetNames[si];
-            if(sn === measSn || sn === absSn || !isRA(sn)) continue;
-            const raRows = toRows(sn);
-            if(raRows.length > 1) raSheets.push({ name: sn, rows: raRows });
-          }
+          /* RA sheets are NOT imported — sirf matching ke liye padhte hain (SOR codes + Say rate) */
+          const raSheetRows = sheetNames.filter(sn => sn !== measSn && sn !== absSn && isRA(sn)).map(toRows);
           /* Create sub-estimate with imported items */
-          const subName = prompt('Import hone wala sub-estimate ka naam:', file.name.replace(/\.(xlsx?|csv)$/i,'')) || file.name.replace(/\.(xlsx?|csv)$/i,'');
+          const defName = file.name.replace(/\.(xlsx?|csv)$/i,'');
+          const subName = prompt('Import hone wala sub-estimate ka naam:', defName);
           if(subName === null) return;
-          importAsSub(subName, parsed, raSheets);
-          const raMsg = raSheets.length ? ' + ' + raSheets.length + ' RA sheet(s)' : '';
-          toast(parsed.length + ' items' + raMsg + ' import ho gaye — "' + subName + '" sub-estimate me.');
+          const report = linkLibraryRA(parsed, raSheetRows);
+          importAsSub(subName || defName, parsed);
+          const linked = report.filter(r => r.entry).length;
+          toast(parsed.length + ' items import ho gaye — ' + linked + ' RA library se link hue.');
+          showRAMatchReport(report);
         } catch(err) {
           console.error('Import error:', err);
           toast('File parse error: ' + err.message);
@@ -977,8 +974,88 @@
     return items;
   }
 
+
+  /* ---------- RA auto-link: imported RA items -> app's own RA library ---------- */
+  /* RA auto-match: imported abstract items (with R.A. No) -> app RA library entry */
+  function raMatch(items, raSheetRows, entries){
+    const normU=u=>{u=String(u||'').toLowerCase().replace(/[^a-z]/g,'');if(/^cu|^cmt|^cm$/.test(u))return'cum';if(/^sq/.test(u))return'sqm';if(/^r(m|n)t|^rm|^mtr|^m$|^rmt/.test(u))return'rmt';if(/^kg/.test(u))return'kg';if(/^mt$|^ton/.test(u))return'mt';if(/^no|^each|^set/.test(u))return'no';if(/^l(s|ump)/.test(u))return'ls';return u;};
+    const normC=c=>String(c).toUpperCase().replace(/^0+/,'');
+    const STOP=/^(the|and|for|with|including|incl|etc|all|providing|laying|fixing|complete|approved|work|item|per|from|into|cost|size|as|directed|engineer|charge|required|specification|specifications|of|in|to|on|at|by|or|is)$/;
+    const tok=s=>new Set(String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').split(' ').filter(w=>w.length>1&&!STOP.test(w)));
+    const jac=(a,b)=>{let i=0;for(const w of a)if(b.has(w))i++;const d=a.size+b.size-i;return d?i/d:0;};
+    const cov=(a,b)=>{let i=0;for(const w of a)if(b.has(w))i++;return a.size?i/a.size:0;};
+    const codesIn=t=>{const s=new Set();const re=/(?:It\.?\s*(?:No|Code)\.?|S\.?\s*O\.?\s*R[^0-9]{0,25})\s*([0-9]{3,5}[A-Z]?)/gi;let m;while((m=re.exec(t)))s.add(normC(m[1]));return s;};
+    const floorOf=s=>{s=String(s||'').toLowerCase();if(/ground|g\.?\s*f\b/.test(s))return'ground';if(/first|1st|f\.?\s*f\b/.test(s))return'first';if(/second|2nd/.test(s))return'second';if(/third|3rd/.test(s))return'third';if(/fourth|4th/.test(s))return'fourth';if(/fifth|5th/.test(s))return'fifth';return'';};
+    const bldOf=ra=>String((ra&&(ra.origin||ra.source))||'').replace(/\s*[—-]?\s*RA[-\s]*\d+.*$/i,'').trim();
+    /* file RA sheets: item no -> {say, codes} */
+    const fileRA={};
+    (raSheetRows||[]).forEach(rows=>{let it=null,say=null,txt='';
+      (rows||[]).forEach(x=>{if(!x)return;
+        if(it==null){const v=x[0];if(v!=null&&v!==''&&Number.isInteger(Number(v))&&Number(v)>0)it=Number(v);}
+        txt+=' '+x.filter(c=>typeof c==='string').join(' ');
+        const si=x.findIndex(c=>typeof c==='string'&&c.trim().toLowerCase()==='say');
+        if(si>=0){const v=x.slice(si+1).find(c=>typeof c==='number');if(v!=null)say=v;}});
+      if(it!=null&&!fileRA[it])fileRA[it]={say,codes:codesIn(txt)};});
+    const E=entries.map(e=>{const ra=e.raw.ra;return{e,t:tok(ra.longDesc||ra.desc),u:normU(ra.unit),codes:new Set((ra.components||[]).filter(c=>c.code).map(c=>normC(c.code))),b:bldOf(ra),fl:floorOf(e.raw.floor)};});
+    function score(it,x,bld){
+      if(x.u!==it.u)return -1;
+      const t=it.t;let s=0.40*(0.5*jac(t,x.t)+0.5*cov(t,x.t));
+      if(it.f&&it.f.codes.size&&x.codes.size)s+=0.25*jac(it.f.codes,x.codes);
+      const rr=it.base;if(rr>0&&x.e.raw.rate>0){const d=Math.abs(x.e.raw.rate-rr)/rr;s+=d<0.003?0.45:0.30*Math.max(0,1-d*5);}
+      if(it.fl&&x.fl)s+=it.fl===x.fl?0.06:-0.06;
+      if(bld&&x.b===bld)s+=0.10;
+      return s;}
+    const prep=items.map(i=>{const f=fileRA[i.itemNo]||null;const r=Number(i.rate)||0;return{...i,f,t:tok(i.desc),u:normU(i.unit),fl:floorOf(i.desc),base:(f&&f.say)||(r?r/1.01:0)};});
+    /* pass 1: dominant building (ek hi building ka RA set priority) */
+    const cnt={};prep.forEach(it=>{let b=null,bs=0.65;E.forEach(x=>{const s=score(it,x);if(s>bs){bs=s;b=x;}});if(b)cnt[b.b]=(cnt[b.b]||0)+1;});
+    const bld=(Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0]||[])[0]||'';
+    return prep.map(it=>{let best=null,bs=-1;E.forEach(x=>{const s=score(it,x,bld);if(s>bs){bs=s;best=x;}});
+      const exact=best&&it.base>0&&Math.abs(best.e.raw.rate-it.base)/it.base<0.003;
+      const conf=!best||bs<0.45?'none':(exact&&bs>=0.6?'high':(bs>=0.6?'medium':'low'));
+      return{itemNo:it.itemNo,conf,score:bs,entry:conf==='none'?null:best.e,fileRate:it.base?+it.base.toFixed(2):null,building:bld};});
+  }
+  
+  function linkLibraryRA(parsed, raSheetRows){
+    if(!window.RA || typeof window.RA.pickerEntries !== 'function') return [];
+    const raItems = parsed.filter(it => String(it.raNo || '').trim() !== '');
+    if(!raItems.length) return [];
+    const res = raMatch(raItems.map(it => ({ itemNo: it.itemNo, desc: it.desc, unit: it.unit, rate: it.rateL || (it.rate ? it.rate * 1.01 : 0) })),
+                        raSheetRows, window.RA.pickerEntries());
+    res.forEach(r => {
+      const it = raItems.find(x => x.itemNo === r.itemNo);
+      r.desc = it ? it.desc : ''; r.raNo = it ? it.raNo : ''; r.oldRate = it ? it.rate : 0;
+      if(it && r.entry){ it.raId = r.entry.raw.ra.id; it.raFloor = r.entry.raw.floor || null; it.rate = Math.round(r.entry.raw.rate * 100) / 100; }
+    });
+    return res;
+  }
+  function showRAMatchReport(rep){
+    if(!rep || !rep.length) return;
+    const e = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    const col = { high:'#2e7d32', medium:'#e65100', low:'#c62828', none:'#c62828' };
+    const lbl = { high:'Exact', medium:'Check', low:'Check', none:'Nahi mila' };
+    const bad = rep.filter(r => r.conf !== 'high').length;
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+    ov.innerHTML = `<div style="background:#fff;color:#222;max-width:900px;width:100%;max-height:85vh;overflow:auto;border-radius:10px;padding:16px;font-size:13px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b style="font-size:15px">RA library match — ${rep.length} RA items</b>
+      <button data-x style="padding:6px 14px;cursor:pointer">OK</button></div>
+      <div style="margin-bottom:8px;color:#555">Building set: <b>${e(rep[0].building || '-')}</b>. ${bad ? bad + ' item check karo (orange/red). Galat ho to us item pe 🔄 Change se sahi RA chuno.' : 'Sab exact match.'} Rate ab library RA ka hai, taaki attached RA sheet aur abstract same rahe.</div>
+      <table style="width:100%;border-collapse:collapse">
+        <tr style="background:#f3f3f3"><th style="text-align:left;padding:4px">Item</th><th style="text-align:left;padding:4px">Description</th><th style="padding:4px">File rate</th><th style="text-align:left;padding:4px">Library RA</th><th style="padding:4px">App rate</th><th style="padding:4px">Status</th></tr>
+        ${rep.map(r => `<tr style="border-top:1px solid #eee">
+          <td style="padding:4px">${e(r.itemNo)}</td>
+          <td style="padding:4px">${e(String(r.desc).slice(0, 70))}</td>
+          <td style="padding:4px;text-align:right">${r.fileRate != null ? r.fileRate.toFixed(2) : ''}</td>
+          <td style="padding:4px">${r.entry ? e(String(r.entry.raw.ra.desc).slice(0, 55)) + (r.entry.raw.floor ? ' — ' + e(r.entry.raw.floor) : '') + '<br><span style="color:#888;font-size:11px">' + e(r.entry.raw.ra.origin || r.entry.raw.ra.source || '') + '</span>' : '<i>Koi RA nahi mili — file ka rate rakha, RA sheet attach nahi hogi</i>'}</td>
+          <td style="padding:4px;text-align:right">${r.entry ? r.entry.raw.rate.toFixed(2) : ''}</td>
+          <td style="padding:4px;color:${col[r.conf]};font-weight:700">${lbl[r.conf]}</td></tr>`).join('')}
+      </table></div>`;
+    ov.addEventListener('click', ev => { if(ev.target === ov || ev.target.hasAttribute('data-x')) ov.remove(); });
+    document.body.appendChild(ov);
+  }
+
   /* Create a new sub-estimate from parsed items */
-  function importAsSub(name, parsedItems, raSheets){
+  function importAsSub(name, parsedItems){
     if(!window.project.subs.length) ensureFirstSub();
     /* stash current est into active sub */
     if(window.project.subs[window.project.active]){
@@ -998,7 +1075,8 @@
         mfmt: 'std',
         rows: rows,
         _importSorRef: item.sorRef || '',
-        _importRaNo: item.raNo || ''
+        _importRaNo: item.raNo || '',
+        ...(item.raId ? { raId: item.raId, raFloor: item.raFloor || null, cat: 'Rate Analysis' } : {})
       };
     });
     const blank = {
@@ -1007,8 +1085,7 @@
       road: '', roadList: [], workDescList: [],
       prepBy: est.prepBy || '', chkBy: est.chkBy || '',
       qc: 0, lc: n(est.lc) || 0, gst: 0,
-      lines: lines,
-      raSheets: (raSheets && raSheets.length) ? raSheets : []
+      lines: lines
     };
     window.project.subs.push({ name: (name || '').trim() || ('Imported ' + (window.project.subs.length+1)), est: blank });
     window.project.active = window.project.subs.length - 1;
