@@ -815,11 +815,20 @@
           const absRows  = XLSX.utils.sheet_to_json(wb.Sheets[sheetNames[1]], {header:1, blankrows:true, defval:null});
           const parsed = parseImportSheets(measRows, absRows);
           if(!parsed.length){ toast('Koi item parse nahi ho paya. File format check karo.'); return; }
+          /* Parse RA sheets (3rd sheet onwards) */
+          const raSheets = [];
+          for(let si = 2; si < sheetNames.length; si++){
+            const sn = sheetNames[si];
+            if(!sn.toLowerCase().startsWith('ra')) continue;
+            const raRows = XLSX.utils.sheet_to_json(wb.Sheets[sn], {header:1, blankrows:true, defval:null});
+            if(raRows.length > 1) raSheets.push({ name: sn, rows: raRows });
+          }
           /* Create sub-estimate with imported items */
           const subName = prompt('Import hone wala sub-estimate ka naam:', file.name.replace(/\.(xlsx?|csv)$/i,'')) || file.name.replace(/\.(xlsx?|csv)$/i,'');
           if(subName === null) return;
-          importAsSub(subName, parsed);
-          toast(parsed.length + ' items import ho gaye — "' + subName + '" sub-estimate me.');
+          importAsSub(subName, parsed, raSheets);
+          const raMsg = raSheets.length ? ' + ' + raSheets.length + ' RA sheet(s)' : '';
+          toast(parsed.length + ' items' + raMsg + ' import ho gaye — "' + subName + '" sub-estimate me.');
         } catch(err) {
           console.error('Import error:', err);
           toast('File parse error: ' + err.message);
@@ -959,7 +968,7 @@
   }
 
   /* Create a new sub-estimate from parsed items */
-  function importAsSub(name, parsedItems){
+  function importAsSub(name, parsedItems, raSheets){
     if(!window.project.subs.length) ensureFirstSub();
     /* stash current est into active sub */
     if(window.project.subs[window.project.active]){
@@ -988,7 +997,8 @@
       road: '', roadList: [], workDescList: [],
       prepBy: est.prepBy || '', chkBy: est.chkBy || '',
       qc: 0, lc: n(est.lc) || 0, gst: 0,
-      lines: lines
+      lines: lines,
+      raSheets: (raSheets && raSheets.length) ? raSheets : []
     };
     window.project.subs.push({ name: (name || '').trim() || ('Imported ' + (window.project.subs.length+1)), est: blank });
     window.project.active = window.project.subs.length - 1;

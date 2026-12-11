@@ -1583,7 +1583,22 @@ function renderPreview(){
         <tr><td class="num"><b>Total measured</b></td>${f.map(()=>'<td></td>').join('')}<td class="num mono"><b>${fmt(l.measured)}</b></td><td>${esc(mUnit)}</td></tr>
         ${div!==1 ? `<tr><td class="num" colspan="${f.length+1}" style="color:#b3402a">÷ ${fmt0(div)} (${esc(mUnit)} → ${esc(l.unit)})</td><td class="num mono"><b>${fmt(l.qty)}</b></td><td>${esc(l.unit)}</td></tr>` : ''}
         <tr><td class="num"><b>Say</b></td>${f.map(()=>'<td></td>').join('')}<td class="num mono"><b>${fmt(l.say)}</b></td><td>${esc(l.unit)}</td></tr>
-      </table></div>`; }).join('')}`;
+      </table></div>`; }).join('')}
+    ${(est.raSheets && est.raSheets.length) ? est.raSheets.map(rs => {
+      const rows = rs.rows || [];
+      return `<h4>RA — ${esc(rs.name)}</h4>
+      <div class="scroll"><table class="tbl" style="font-size:11px">
+        ${rows.map((r,ri) => {
+          if(!r || r.every(c => c === null || c === '' || c === undefined)) return '<tr><td colspan="8" style="height:6px"></td></tr>';
+          const cells = r.map(c => c == null ? '' : c);
+          const isTitle = ri < 3 || (typeof cells[0] === 'string' && /^(total|grand|say)/i.test(String(cells[0]).trim()));
+          const bold = isTitle ? 'font-weight:bold;' : '';
+          return `<tr>${cells.slice(0,8).map((c,ci) =>
+            `<td style="${bold}${ci >= 2 ? 'text-align:right;' : ''}">${typeof c === 'number' ? fmt(c) : esc(String(c))}</td>`
+          ).join('')}${cells.length < 8 ? `<td colspan="${8 - Math.min(cells.length,8)}"></td>` : ''}</tr>`;
+        }).join('')}
+      </table></div>`;
+    }).join('') : ''}`;
 }
 
 /* ------------------------------- excel export (exact format) ------------------------------- */
@@ -2014,6 +2029,25 @@ async function buildWorkbook(){
           ('RA ' + (i+1) + ' ' + cleanN).slice(0, 30).trim(),
           (nm ? 'Name of Work : - ' + nm : '') + '   [' + (sub.name || ('Sub ' + (i+1))) + ']'
         );
+      }
+      /* Imported RA sheets — re-export raw data */
+      if(sub.est.raSheets && sub.est.raSheets.length){
+        sub.est.raSheets.forEach((rs, ri) => {
+          const raSheetName = (rs.name || ('RA-imp ' + (ri+1))).replace(/[:\\/?*\[\]]/g, ' ').slice(0, 30).trim();
+          const ws = wb.addWorksheet(raSheetName);
+          widths(ws, [8, 40, 8, 8, 8, 8, 12, 14]);
+          (rs.rows || []).forEach((row, rowIdx) => {
+            if(!row) return;
+            row.forEach((cell, ci) => {
+              if(cell !== null && cell !== undefined && cell !== ''){
+                const c = ws.getCell(rowIdx + 1, ci + 1);
+                c.value = cell;
+                c.font = { name:'Arial', size: rowIdx < 2 ? 11 : 10 };
+                if(ci >= 2 && typeof cell === 'number') c.numFmt = '#,##0.00';
+              }
+            });
+          });
+        });
       }
     }
     /* restore */
