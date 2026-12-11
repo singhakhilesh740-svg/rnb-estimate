@@ -662,15 +662,25 @@
   function usedInEstimate() {
     if (typeof est === 'undefined' || !est || !Array.isArray(est.lines)) return [];
     const seen = new Map();
-    est.lines.forEach(l => {
+    est.lines.forEach((l, idx) => {
       if (!l.raId) return;
-      if (!seen.has(l.raId)) seen.set(l.raId, { ra: raById(l.raId), lines: [] });
-      const e = seen.get(l.raId);
-      if (e.ra) e.lines.push(l);
+      /* imported item: abstract wala RA No. — har RA No. ki alag sheet */
+      const raNo = String(l._importRaNo == null ? '' : l._importRaNo).trim();
+      const key = raNo ? l.raId + '#' + raNo : l.raId;
+      if (!seen.has(key)) seen.set(key, { ra: raById(l.raId), lines: [], itemNos: [], raNo });
+      const e = seen.get(key);
+      if (e.ra) { e.lines.push(l); e.itemNos.push(idx + 1); }
     });
-    return Array.from(seen.values())
-      .filter(e => e.ra)
-      .map((e, i) => ({ serial: i + 1, ra: e.ra, lines: e.lines }));
+    let list = Array.from(seen.values()).filter(e => e.ra);
+    const hasNo = list.some(e => e.raNo);
+    if (hasNo) {
+      /* RA No. wale pehle, numeric order me; baaki unke baad line order me */
+      const num = v => { const m = String(v).match(/\d+(\.\d+)?/); return m ? parseFloat(m[0]) : Infinity; };
+      list = list.map((e, i) => ({ e, i })).sort((a, b) => {
+        const x = a.e.raNo ? num(a.e.raNo) : Infinity, y = b.e.raNo ? num(b.e.raNo) : Infinity;
+        return x !== y ? x - y : a.i - b.i; }).map(o => o.e);
+    }
+    return list.map((e, i) => ({ serial: i + 1, ra: e.ra, lines: e.lines, raNo: e.raNo || '', itemNos: e.itemNos }));
   }
 
   /* ============================================================ EXPORT: XLSX */
@@ -705,12 +715,15 @@
     return [{ label: '', nos: '', l: '', b: '', d: '', qty: Number(c.qty) || 0 }];
   }
 
-  function raDoc(ra, serial) {
+  function raDoc(ra, serial, ov) {
     const c = calc(ra);
     const U = ra.unit || 'unit';
     const L = [];
-    L.push({ t: 'title', text: '(As per RA)-' + (ra.libNo || serial) });
-    if (ra.itemNo) L.push({ t: 'itemno', text: 'It. No.  ' + ra.itemNo });
+    const raNo = ov && ov.raNo ? ov.raNo : '';
+    L.push({ t: 'title', text: '(As per RA)-' + (raNo || ra.libNo || serial) });
+    /* imported estimate: is estimate ka item no.; warna library ka */
+    const itNo = raNo && ov.itemNos && ov.itemNos.length ? ov.itemNos.join(', ') : ra.itemNo;
+    if (itNo) L.push({ t: 'itemno', text: 'It. No.  ' + itNo });
     L.push({ t: 'para', text: fullDesc(ra) });
     const brs = (ra.basisRows || []).filter(r => r && (r.nos || r.l || r.b || r.d));
     if (ra.basisNote) L.push({ t: 'note', text: ra.basisNote });
@@ -787,8 +800,9 @@
       ws.pageSetup.printTitlesRow = '1:1';
     }
 
-    entries.forEach(({ serial, ra }, idx) => {
-      const doc = raDoc(ra, serial);
+    entries.forEach((ent, idx) => {
+      const { serial, ra } = ent;
+      const doc = raDoc(ra, serial, ent);
 
       const wide = (txt, font, align, hFactor) => {
         ws.mergeCells(`A${r}:H${r}`);
@@ -928,9 +942,10 @@
     }
     function need(h) { if (y + h > H - 120) { newPage(false); } }
 
-    entries.forEach(({ serial, ra }, idx) => {
+    entries.forEach((ent, idx) => {
+      const { serial, ra } = ent;
       newPage(idx === 0 && !appendMode);
-      const d = raDoc(ra, serial);
+      const d = raDoc(ra, serial, ent);
 
       d.lines.forEach(ln => {
         if (ln.t === 'gap') { y += 6; return; }
