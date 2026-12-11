@@ -811,16 +811,26 @@
           const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array'});
           const sheetNames = wb.SheetNames;
           if(sheetNames.length < 2){ toast('File me kam se kam 2 sheets chahiye (Measurement + Abstract).'); return; }
-          const measRows = XLSX.utils.sheet_to_json(wb.Sheets[sheetNames[0]], {header:1, blankrows:true, defval:null});
-          const absRows  = XLSX.utils.sheet_to_json(wb.Sheets[sheetNames[1]], {header:1, blankrows:true, defval:null});
+          const toRows = sn => XLSX.utils.sheet_to_json(wb.Sheets[sn], {header:1, blankrows:true, defval:null});
+          const isRA = sn => /^r\.?\s*a\.?([\s\-_]*\d|\s*$)/i.test(String(sn).trim());
+          /* Detect Measurement / Abstract by sheet name first, then by content — order can be either */
+          const head = sn => toRows(sn).slice(0, 12).map(r => (r||[]).join(' ')).join(' ').toLowerCase();
+          let measSn = sheetNames.find(sn => !isRA(sn) && /meas|^mes\b|^mb\b/i.test(sn));
+          let absSn  = sheetNames.find(sn => !isRA(sn) && /abst|abstract/i.test(sn));
+          if(!measSn) measSn = sheetNames.find(sn => !isRA(sn) && sn !== absSn && /measurement/.test(head(sn)));
+          if(!absSn)  absSn  = sheetNames.find(sn => !isRA(sn) && sn !== measSn && /abstract|a b s t r a c t/.test(head(sn)));
+          if(!measSn) measSn = sheetNames.find(sn => sn !== absSn) || sheetNames[0];
+          if(!absSn)  absSn  = sheetNames.find(sn => sn !== measSn) || sheetNames[1];
+          const measRows = toRows(measSn);
+          const absRows  = toRows(absSn);
           const parsed = parseImportSheets(measRows, absRows);
           if(!parsed.length){ toast('Koi item parse nahi ho paya. File format check karo.'); return; }
           /* Parse RA sheets (3rd sheet onwards) */
           const raSheets = [];
-          for(let si = 2; si < sheetNames.length; si++){
+          for(let si = 0; si < sheetNames.length; si++){
             const sn = sheetNames[si];
-            if(!sn.toLowerCase().startsWith('ra')) continue;
-            const raRows = XLSX.utils.sheet_to_json(wb.Sheets[sn], {header:1, blankrows:true, defval:null});
+            if(sn === measSn || sn === absSn || !isRA(sn)) continue;
+            const raRows = toRows(sn);
             if(raRows.length > 1) raSheets.push({ name: sn, rows: raRows });
           }
           /* Create sub-estimate with imported items */

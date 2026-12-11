@@ -1589,13 +1589,13 @@ function renderPreview(){
       return `<h4>RA — ${esc(rs.name)}</h4>
       <div class="scroll"><table class="tbl" style="font-size:11px">
         ${rows.map((r,ri) => {
-          if(!r || r.every(c => c === null || c === '' || c === undefined)) return '<tr><td colspan="8" style="height:6px"></td></tr>';
+          if(!r || r.every(c => c === null || c === '' || c === undefined)) return '<tr><td colspan="12" style="height:6px"></td></tr>';
           const cells = r.map(c => c == null ? '' : c);
           const isTitle = ri < 3 || (typeof cells[0] === 'string' && /^(total|grand|say)/i.test(String(cells[0]).trim()));
           const bold = isTitle ? 'font-weight:bold;' : '';
-          return `<tr>${cells.slice(0,8).map((c,ci) =>
-            `<td style="${bold}${ci >= 2 ? 'text-align:right;' : ''}">${typeof c === 'number' ? fmt(c) : esc(String(c))}</td>`
-          ).join('')}${cells.length < 8 ? `<td colspan="${8 - Math.min(cells.length,8)}"></td>` : ''}</tr>`;
+          return `<tr>${cells.slice(0,12).map((c,ci) =>
+            `<td style="${bold}${typeof c === 'number' ? 'text-align:right;' : ''}">${typeof c === 'number' ? (Number.isInteger(c) ? c : fmt(c)) : esc(String(c))}</td>`
+          ).join('')}</tr>`;
         }).join('')}
       </table></div>`;
     }).join('') : ''}`;
@@ -2035,7 +2035,7 @@ async function buildWorkbook(){
         sub.est.raSheets.forEach((rs, ri) => {
           const raSheetName = (rs.name || ('RA-imp ' + (ri+1))).replace(/[:\\/?*\[\]]/g, ' ').slice(0, 30).trim();
           const ws = wb.addWorksheet(raSheetName);
-          widths(ws, [8, 40, 8, 8, 8, 8, 12, 14]);
+          widths(ws, [6, 6, 42, 6, 8, 8, 8, 10, 7, 10, 12, 8]);
           (rs.rows || []).forEach((row, rowIdx) => {
             if(!row) return;
             row.forEach((cell, ci) => {
